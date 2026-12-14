@@ -4,6 +4,10 @@ A marketing team can reach only **20% of eligible shoppers**. One model ranks pe
 
 For example, a shopper with 80% purchase probability without the ad and 81% with it is a strong buyer. A shopper who moves from 5% to 12% has more room for the campaign to change the outcome.
 
+**Example decision** — Test the uplift list in a live experiment before switching policies. At 4,800 contacts each, the synthetic holdout suggests roughly 847 more incremental purchases for uplift than response targeting. The paired 95% interval runs from 674 to 1,020. The generator deliberately includes a group that benefits from an offer.
+
+![Incremental purchases at equal budget](reports/chart.png)
+
 **[See the targeting comparison](reports/results.md)** · [Read the decision rule](docs/test.md)
 
 ## What the code measures
