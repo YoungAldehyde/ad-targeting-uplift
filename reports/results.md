@@ -1,5 +1,7 @@
 # Synthetic campaign
 
+Trial of 60,000 people with 2,739 control and 5,227 treatment conversions.
+
 Holdout of 24,000 people. Each list gets 4,800 contacts.
 
 | Policy | Estimated extra conversions | Approximate 95% interval |
