@@ -33,3 +33,11 @@ def test_sorted_file_retains_both_arms(tmp_path):
     x,t,y = load(path)
     assert x.shape==(20,12)
     assert y[t==0].sum()==y[t==1].sum()==5
+
+
+def test_qini_is_centered_and_preserves_rank():
+    from run import gains
+    frac,curves,a,q,aci,qci=gains({"first":np.array([2,1]),"last":np.array([1,2])},np.array([2.,0]),40)
+    assert np.allclose(a,[.75,.25]) and np.allclose(q,[.25,-.25])
+    assert np.allclose(curves[[0,-1]],0)
+    assert np.all(aci[0]<=aci[1]) and np.all(qci[0]<=qci[1])

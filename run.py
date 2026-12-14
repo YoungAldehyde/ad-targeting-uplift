@@ -18,7 +18,7 @@ def trial(n=60000, seed=19):
     return x,t,rng.binomial(1,base+t*lift)
 
 
-def load(path):
+def load(path,include_visits=False):
     # Independent priorities give every row the same chance, regardless of file order.
     rng = np.random.default_rng(924)
     kept = None
@@ -33,7 +33,11 @@ def load(path):
     y = d.conversion.to_numpy()
     if not np.isin(t,[0,1]).all() or not np.isin(y,[0,1]).all():
         raise ValueError('Expected binary treatment and conversion')
-    return x,t.astype(int),y.astype(int)
+    values=x,t.astype(int),y.astype(int)
+    if include_visits:
+        if not d.visit.isin([0,1]).all():raise ValueError("Expected binary visits")
+        return (*values,d.visit.to_numpy(dtype=int))
+    return values
 
 
 def pick(score, budget):
@@ -56,7 +60,7 @@ def interval(z):
     return z.sum(),z.sum()-half,z.sum()+half
 
 
-def compare(x,t,y):
+def estimate(x,t,y):
     train,test = train_test_split(np.arange(len(t)),test_size=.4,random_state=7)
     pred = []
     for arm in (0,1):
@@ -73,7 +77,36 @@ def compare(x,t,y):
     z = pseudo_outcome(t[test],y[test],t[train].mean())
     totals = {name:interval(mask*z) for name,mask in masks.items()}
     totals['Uplift minus response'] = interval((masks['Uplift'].astype(int)-masks['Response'])*z)
-    return len(test),budget,totals
+    return len(test),budget,totals,scores,z
+
+
+def compare(x,t,y):
+    return estimate(x,t,y)[:3]
+
+
+def gains(scores,z,draws=500):
+    """IPW gains per eligible person. Integrate over the targeted fraction."""
+    n=len(z)
+    order=np.argsort(-np.column_stack(list(scores.values())),axis=0,kind="stable")
+    paths=np.vstack([np.zeros(order.shape[1]),np.cumsum(z[order],axis=0)/n])
+    frac=np.arange(n+1)/n
+    centered=paths-frac[:,None]*paths[-1]
+    # Midpoint rank identity for the trapezoidal area of each empirical step path.
+    area=np.trapz(paths,x=frac,axis=0)
+    qini=area-paths[-1]/2
+    rng=np.random.default_rng(216)
+    a=np.empty((draws,len(scores)))
+    q=np.empty_like(a)
+    for b in range(draws):
+        count=np.bincount(rng.integers(n,size=n),minlength=n)
+        for j,idx in enumerate(order.T):
+            reps=count[idx]
+            midpoint=(np.cumsum(reps)-.5*reps)/n
+            weights=z[idx]*reps/n
+            a[b,j]=np.sum(weights*(1-midpoint))
+            q[b,j]=a[b,j]-.5*weights.sum()
+    return frac,centered,area,qini,np.quantile(a,[.025,.975],axis=0),np.quantile(q,[.025,.975],axis=0)
+
 
 
 def main():
@@ -81,30 +114,53 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--criteo')
     path = parser.parse_args().criteo
-    x,t,y = load(path) if path else trial()
-    n,budget,rows = compare(x,t,y)
-    out = Path('reports')
+    if path:
+        x,t,y,visits=load(path,True)
+    else:
+        x,t,y=trial()
+    out=Path("reports")
     out.mkdir(exist_ok=True)
-    label = 'Criteo v2.1 sample' if path else 'Synthetic campaign'
-    lines = ['# '+label,'',f'Trial of {len(y):,} people with {y[t==0].sum():,} control and {y[t==1].sum():,} treatment conversions.', '',f'Holdout of {n:,} people. Each list gets {budget:,} contacts.','',
-             '| Policy | Estimated extra conversions | Approximate 95% interval |',
-             '| --- | ---: | ---: |']
-    for name,(estimate,lo,hi) in rows.items():
-        lines.append(f'| {name} | {estimate:,.0f} | {lo:,.0f} to {hi:,.0f} |')
-    lines += ['','Test uplift online.' if rows['Uplift minus response'][1]>0 else
-              'Hold the change. The lower bound does not establish an uplift advantage.',
-              '','![Policy estimates and uncertainty](chart.png)','',
-              'The interval treats the fitted models and estimated assignment rate as fixed. It does not include training variation.']
-    fig,ax = plt.subplots(figsize=(8,3.4))
-    for name,(mid,lo,hi) in list(rows.items())[:3]:
-        ax.errorbar(mid,name,xerr=hi-mid,fmt='o',capsize=5,color='#006658')
-    ax.set_xlabel('Estimated incremental conversions at the same budget')
-    ax.margins(y=.32)
-    ax.axvline(0,color='grey',linewidth=.8)
+    label="Criteo v2.1 sample" if path else "Synthetic data"
+    lines=[f"# {label}","",f"Sample of {len(y):,} people with {y[t==0].sum():,} control and {y[t==1].sum():,} treatment conversions.",""]
+    outcomes=[("Conversions (primary)",y)]
+    if path:outcomes.append(("Visits (secondary)",visits))
+    fig,axes=plt.subplots(len(outcomes),2,figsize=(10,3.35*len(outcomes)+.5),squeeze=False)
+    for i,(title,target) in enumerate(outcomes):
+        n,budget,rows,scores,z=estimate(x,t,target)
+        lines += [f"## {title}","",f"Holdout of {n:,} people. Each list gets {budget:,} contacts.","",
+                  "| Policy | Estimated extra outcomes | Approximate 95% interval |","| --- | ---: | ---: |"]
+        for name,(mid,low,high) in rows.items():
+            lines.append(f"| {name} | {mid:,.0f} | {low:,.0f} to {high:,.0f} |")
+        decision="Propose an online test." if rows["Uplift minus response"][1]>0 else "Keep response targeting at this budget."
+        lines += ["",decision if i==0 else "This secondary outcome cannot override the conversion decision.","",
+            "| Rule | AUUC per 1,000 [95% interval] | Qini area per 1,000 [95% interval] |","| --- | ---: | ---: |"]
+        xfrac,curves,area,qini,aci,qci=gains(scores,z)
+        left,right=axes[i]
+        for j,(name,color) in enumerate(zip(scores,["#788490","#215585","#058771"])):
+            def cell(value,bounds):
+                return f"{1000*value:.3f} [{bounds[0]*1000:.3f}, {bounds[1]*1000:.3f}]"
+            lines.append(f"| {name} | {cell(area[j],aci[:,j])} | {cell(qini[j],qci[:,j])} |")
+            mid,low,high=rows[name]
+            left.errorbar(mid,name,xerr=high-mid,fmt="o",capsize=5,color=color)
+            right.plot(xfrac*100,curves[:,j]*1000,color=color,label=name,lw=1.3)
+        lines.append("")
+        left.set_title(title)
+        left.margins(y=.35)
+        left.set_xlabel("Estimated additional outcomes at 20%")
+        left.axvline(0,color="gray",lw=.7)
+        right.set_title("Qini curve above proportional targeting")
+        right.axvline(20,ls="--",lw=.8,color="gray")
+        right.axhline(0,lw=.7,color="gray")
+        right.set(xlabel="Contacted (%)",ylabel="Gain per 1,000")
+        right.legend(fontsize=8)
+    lines+=["![Budget comparison and gains](chart.png)","",
+        "The fixed-budget comparison uses paired holdout contributions. AUUC integrates cumulative inverse-weighted gain over the fraction contacted. Qini area subtracts the straight line from zero to total gain. Random uses a fixed random ordering.","",
+        "Area intervals use 500 holdout row bootstraps. The estimator treats the fitted rankings and assignment probability as fixed. The intervals exclude model training variation."]
+    fig.suptitle(label+" | Equal-budget targeting",fontweight="bold")
     fig.tight_layout()
-    fig.savefig(out/'chart.png')
-    (out/'results.md').write_text('\n'.join(lines)+'\n',encoding='utf8')
+    fig.savefig(out/"chart.png",dpi=130)
+    (out/"results.md").write_text("\n".join(lines)+"\n",encoding="utf8")
 
 
-if __name__=='__main__':
+if __name__=="__main__":
     main()
