@@ -1,0 +1,37 @@
+# Who buys because of the ad?
+
+A marketing team can reach only **20% of eligible shoppers**. One model ranks people by their likelihood of buying after an ad. Another estimates how much the ad changes each person's likelihood of buying. This project compares both lists under an equal contact budget.
+
+For example, a shopper with 80% purchase probability without the ad and 81% with it is a strong buyer. A shopper who moves from 5% to 12% has more room for the campaign to change the outcome.
+
+**[See the targeting comparison](reports/results.md)** · [Read the decision rule](docs/test.md)
+
+## What the code measures
+
+- Train two response models on disjoint randomized arms. Score the holdout once with the treated model and once with the treated minus control prediction.
+- Use the original randomized assignments to estimate incremental conversions for each list. Compare the two policies on the same shoppers. The difference interval accounts for overlap.
+- Fix the budget before looking at outcomes. Include a random targeting benchmark and report uncertainty. High observed conversion among selected users alone cannot establish lift.
+
+The default synthetic trial has both habitual buyers and customers who respond to an offer. It deliberately gives the policies different incentives. Results are a worked example.
+
+## Optional public benchmark
+
+Download the [Criteo Uplift Prediction Dataset](https://ailab.criteo.com/criteo-uplift-prediction-dataset/) v2.1 separately and run `python run.py --criteo data/criteo-uplift-v2.1.csv.gz`. The loader reads up to 250,000 rows in file order for a bounded example and then randomizes the split. A prefix may be unrepresentative. The features are f0 through f11. Exposure is post-assignment and excluded.
+
+Diemert et al., *A Large Scale Benchmark for Uplift Modeling*, AdKDD 2018. [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Respect the provider's terms. No source records are included. Sampling in the public release changes the population and the original lift. Treat its results as a comparison within the sample. The simple estimator assumes a common assignment probability.
+
+## Run it
+
+Use Python 3.11 in a fresh virtual environment. The default run uses seeded synthetic data and needs no account.
+
+```sh
+python -m pip install -r requirements.txt
+python run.py
+python -m pytest -q
+```
+
+Open [the generated report](reports/results.md) or see the [latest verification run](https://github.com/YoungAldehyde/ad-targeting-uplift/actions).
+
+## 한국어 요약
+
+동일한 예산으로 구매 가능성이 높은 고객과 광고 덕분에 구매할 고객을 비교합니다. 무작위 실험의 별도 평가 표본에서 추가 전환 수와 불확실성을 함께 추정합니다.
