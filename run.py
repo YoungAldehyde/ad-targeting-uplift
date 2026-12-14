@@ -19,9 +19,21 @@ def trial(n=60000, seed=19):
 
 
 def load(path):
-    d = pd.read_csv(path,nrows=250000)
+    # Independent priorities give every row the same chance, regardless of file order.
+    rng = np.random.default_rng(924)
+    kept = None
+    for chunk in pd.read_csv(path,chunksize=250000):
+        chunk['_priority'] = rng.random(len(chunk))
+        kept = pd.concat([kept,chunk],ignore_index=True).nsmallest(500000,'_priority')
+    if kept is None or kept.empty:
+        raise ValueError('Empty trial')
+    d = kept.reset_index(drop=True)
     x = d[[f'f{i}' for i in range(12)]].to_numpy()
-    return x,d.treatment.to_numpy(),d.conversion.to_numpy()
+    t = d.treatment.to_numpy()
+    y = d.conversion.to_numpy()
+    if not np.isin(t,[0,1]).all() or not np.isin(y,[0,1]).all():
+        raise ValueError('Expected binary treatment and conversion')
+    return x,t.astype(int),y.astype(int)
 
 
 def pick(score, budget):
@@ -69,11 +81,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--criteo')
     path = parser.parse_args().criteo
-    n,budget,rows = compare(*(load(path) if path else trial()))
+    x,t,y = load(path) if path else trial()
+    n,budget,rows = compare(x,t,y)
     out = Path('reports')
     out.mkdir(exist_ok=True)
     label = 'Criteo v2.1 sample' if path else 'Synthetic campaign'
-    lines = ['# '+label,'',f'Holdout of {n:,} people. Each list gets {budget:,} contacts.','',
+    lines = ['# '+label,'',f'Trial of {len(y):,} people with {y[t==0].sum():,} control and {y[t==1].sum():,} treatment conversions.', '',f'Holdout of {n:,} people. Each list gets {budget:,} contacts.','',
              '| Policy | Estimated extra conversions | Approximate 95% interval |',
              '| --- | ---: | ---: |']
     for name,(estimate,lo,hi) in rows.items():

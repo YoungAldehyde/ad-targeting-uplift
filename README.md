@@ -20,7 +20,7 @@ The default synthetic trial has both habitual buyers and customers who respond t
 
 ## Optional public benchmark
 
-Download the [Criteo Uplift Prediction Dataset](https://ailab.criteo.com/criteo-uplift-prediction-dataset/) v2.1 separately and run `python run.py --criteo data/criteo-uplift-v2.1.csv.gz`. The loader reads up to 250,000 rows in file order for a bounded example and then randomizes the split. A prefix may be unrepresentative. The features are f0 through f11. Exposure is post-assignment and excluded.
+Download the [Criteo Uplift Prediction Dataset](https://ailab.criteo.com/criteo-uplift-prediction-dataset/) v2.1 separately and run `python run.py --criteo data/criteo-uplift-v2.1.csv.gz`. The first attempt used a 250,000-row prefix. It lacked both outcomes in at least one training arm. The current loader assigns random priorities across the entire file in chunks and keeps up to 500,000 observations before splitting. Run `python public_sample.py` to reproduce the full download and aggregate report. The features are f0 through f11. Exposure is post-assignment and excluded.
 
 Diemert et al., *A Large Scale Benchmark for Uplift Modeling*, AdKDD 2018. [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Respect the provider's terms. No source records are included. Sampling in the public release changes the population and the original lift. Treat its results as a comparison within the sample. The simple estimator assumes a common assignment probability.
 

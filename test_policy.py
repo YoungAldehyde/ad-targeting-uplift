@@ -19,3 +19,17 @@ def test_holdout():
     n,k,rows = compare(*trial(3000))
     assert n==1200 and k==240
     assert rows['Uplift minus response'][0]==pytest.approx(rows['Uplift'][0]-rows['Response'][0])
+
+
+def test_sorted_file_retains_both_arms(tmp_path):
+    import pandas as pd
+    from run import load
+    data = pd.DataFrame({f'f{i}':np.arange(20) for i in range(12)})
+    data['treatment'] = [0]*10+[1]*10
+    data['conversion'] = [1,0]*10
+    data['exposure'] = data.conversion
+    path = tmp_path/'example.csv'
+    data.to_csv(path,index=False)
+    x,t,y = load(path)
+    assert x.shape==(20,12)
+    assert y[t==0].sum()==y[t==1].sum()==5
